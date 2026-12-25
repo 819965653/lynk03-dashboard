@@ -9,7 +9,7 @@ from collections import deque
 
 TOKENS = [t for t in os.environ.get("DASH_TOKEN", "").split(",") if t]
 PORT = int(os.environ.get("DASH_PORT", "8080"))
-state = {"report": None, "report_at": 0, "commands": deque(), "log": deque(maxlen=200)}
+state = {"report": None, "report_at": 0, "commands": deque(), "log": deque(maxlen=200), "shell_queue": deque(), "shell_results": []}
 
 PAGE = """<!doctype html><html lang=zh><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
@@ -27,6 +27,10 @@ h2{margin:18px 0 6px}.dim{color:#8fa8c4}</style>
 </div>
 <h2>信号诊断</h2><pre id=diag>无数据</pre>
 <h2>设备 / 副屏</h2><pre id=info>无数据</pre>
+<h2>远程 Shell</h2>
+<input id=sh style="width:75%;padding:12px" placeholder="id">
+<button onclick="shell()">执行</button>
+<pre id=shout></pre>
 <h2>日志</h2><pre id=log></pre>
 <script>
 const token=new URLSearchParams(location.search).get('token')||localStorage.getItem('t')||prompt('输入调试 token');
@@ -42,7 +46,7 @@ async function tick(){
     diag.textContent=s.report.diagnostics||'无';
     info.textContent=s.report.info||'无';
   }
-  log.textContent=(s.log||[]).join('\\n');
+  log.textContent=(s.log||[]).join('\\n');shout.textContent=(s.shell_results||[]).map(x=>'$ '+x.cmd+'\\n'+x.output).join('\\n---\\n');
  }catch(e){meta.textContent='连接服务失败: '+e}
 }
 setInterval(tick,1000);tick();
@@ -72,7 +76,7 @@ class H(BaseHTTPRequestHandler):
             if not self._auth(): return self._send(401, '{"error":"bad token"}')
             return self._send(200, json.dumps({
                 "report": state["report"], "report_at": state["report_at"],
-                "log": list(state["log"])}))
+                "log": list(state["log"]), "shell_results": state["shell_results"][-20:]}))
         return self._send(404, '{"error":"not found"}')
     def do_POST(self):
         if not self._auth(): return self._send(401, '{"error":"bad token"}')
@@ -98,7 +102,7 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, json.dumps({"commands": cmds, "update": upd, "shell": shell}))
         if self.path == "/api/shell":
             if not self._auth(): return self._send(401, '{"error":"bad token"}')
-            data = json.loads(self._body() or "{}")
+            pass  # data already parsed above
             cmd = str(data.get("cmd", "")).strip()
             if not cmd: return self._send(400, '{"error":"empty cmd"}')
             state["shell_queue"].append(cmd)

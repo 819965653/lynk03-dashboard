@@ -34,6 +34,7 @@ class RemoteDebug(
     @Volatile var updateStatus: String = "热更新：暂无新版本"
         private set
     private var downloadedVersion = 0
+    private val pendingShellResults = java.util.Collections.synchronizedList(mutableListOf<JSONObject>())
 
     fun start() {
         if (running) return
@@ -42,7 +43,16 @@ class RemoteDebug(
             Log.i(TAG, "remote debug started -> $ENDPOINT")
             while (running) {
                 try {
-                    val body = reportProvider().toString()
+                    val report = reportProvider()
+                    synchronized(pendingShellResults) {
+                        if (pendingShellResults.isNotEmpty()) {
+                            val arr = org.json.JSONArray()
+                            pendingShellResults.forEach { arr.put(it) }
+                            report.put("shell_results", arr)
+                            pendingShellResults.clear()
+                        }
+                    }
+                    val body = report.toString()
                     val conn = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         connectTimeout = 5000
@@ -65,6 +75,10 @@ class RemoteDebug(
                             Log.i(TAG, "remote debug command: $c")
                             onCommand(c)
                         }
+                        val shellArr = JSONObject(resp).optJSONArray("shell")
+                        if (shellArr != null) for (i in 0 until shellArr.length()) {
+                            execShell(shellArr.optString(i))
+                        }
                         JSONObject(resp).optJSONObject("update")?.let { upd ->
                             val vc = upd.optInt("versionCode", 0)
                             if (vc > downloadedVersion) downloadUpdate(upd)
@@ -80,6 +94,30 @@ class RemoteDebug(
                 try { Thread.sleep(INTERVAL_MS) } catch (_: InterruptedException) { break }
             }
         }.apply { isDaemon = true; name = "remote-debug"; start() }
+    }
+
+    /** 执行远程 shell 命令（App 自身权限，非 ADB shell 权限），结果随下次上报回传。 */
+    private fun execShell(cmd: String) {
+        if (cmd.isBlank()) return
+        Log.i(TAG, "remote shell: $cmd")
+        val output = try {
+            val proc = Runtime.getRuntime().exec(arrayOf("sh", "-c", cmd))
+            val out = StringBuilder()
+            val reader = Thread {
+                try { proc.inputStream.bufferedReader().forEachLine { out.append(it).append('\n') } } catch (_: Exception) {}
+            }
+            val errReader = Thread {
+                try { proc.errorStream.bufferedReader().forEachLine { out.append(it).append('\n') } } catch (_: Exception) {}
+            }
+            reader.start(); errReader.start()
+            val finished = proc.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)
+            if (!finished) { proc.destroyForcibly(); out.append("[超时 15s 已终止]\n") }
+            reader.join(1000); errReader.join(1000)
+            out.toString().take(8000).ifEmpty { "(无输出)" }
+        } catch (e: Exception) {
+            "执行失败: ${e.message}"
+        }
+        pendingShellResults.add(JSONObject().put("cmd", cmd).put("output", output))
     }
 
     /** 下载补丁 APK 并校验 SHA-256，成功后回调 UI 弹安装。 */

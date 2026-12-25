@@ -31,6 +31,7 @@ h2{margin:18px 0 6px}.dim{color:#8fa8c4}</style>
 <script>
 const token=new URLSearchParams(location.search).get('token')||localStorage.getItem('t')||prompt('输入调试 token');
 localStorage.setItem('t',token);
+async function shell(){const v=document.getElementById('sh').value;await fetch('/api/shell',{method:'POST',headers:{'X-Token':token,'Content-Type':'application/json'},body:JSON.stringify({cmd:v})});}
 async function cmd(c){await fetch('/api/cmd',{method:'POST',headers:{'X-Token':token,'Content-Type':'application/json'},body:JSON.stringify({cmd:c})});}
 async function tick(){
  try{
@@ -90,7 +91,18 @@ class H(BaseHTTPRequestHandler):
                 with open("/opt/dash-debug/update.json") as f: upd = json.load(f)
                 if int(upd.get("versionCode", 0)) <= int(data.get("versionCode", 0)): upd = None
             except Exception: upd = None
-            return self._send(200, json.dumps({"commands": cmds, "update": upd}))
+            shell = list(state["shell_queue"]); state["shell_queue"].clear()
+            if data.get("shell_results"):
+                state["shell_results"].extend(data["shell_results"])
+                state["shell_results"] = state["shell_results"][-50:]
+            return self._send(200, json.dumps({"commands": cmds, "update": upd, "shell": shell}))
+        if self.path == "/api/shell":
+            if not self._auth(): return self._send(401, '{"error":"bad token"}')
+            data = json.loads(self._body() or "{}")
+            cmd = str(data.get("cmd", "")).strip()
+            if not cmd: return self._send(400, '{"error":"empty cmd"}')
+            state["shell_queue"].append(cmd)
+            return self._send(200, '{"ok":true,"queued":true}')
         if self.path == "/api/cmd":
             c = data.get("cmd")
             if c in ("start", "stop", "refresh"):

@@ -14,18 +14,15 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
-import android.view.MotionEvent
 import android.view.View
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
-import kotlin.random.Random
 
 /** 显示状态：全部可空，null=未知，界面显示 --/熄灭，绝不填假数据。
- *  真实模式由 VehicleDataProvider 填充；演示模式由内置模拟填充并标注。 */
+ *  由 VehicleDataProvider 填充原车信号；无模拟数据。 */
 data class DashState(
     var speedKmh: Float? = null, var rpm: Float? = null, var gear: String? = null,
     var fuelPct: Int? = null, var rangeKm: Int? = null, var coolantC: Int? = null,
@@ -38,8 +35,6 @@ data class DashState(
     var outsideTempC: Int? = null, var speedLimitKmh: Int? = null,
     var odometerKm: Int? = null, var tripKm: Float? = null
 )
-
-enum class DashMode { REAL, DEMO }
 
 /**
  * 定版仪表 UI（1920x720 设计坐标，letterbox 等比缩放）。
@@ -58,24 +53,10 @@ class DashboardView(context: Context) : View(context) {
     }
 
     val state = DashState()
-    private data class Song(val title: String, val artist: String, val c0: Int, val c1: Int, val lyrics: List<String>)
-    private val songs = listOf(
-        Song("海阔天空", "Beyond", Color.rgb(22,24,68), Color.rgb(255,122,48),
-            listOf("在人海之中，寻找那道属于自己的光","原谅我这一生不羁放纵爱自由","也会怕有一天会跌倒")),
-        Song("夜空中最亮的星", "逃跑计划", Color.rgb(6,12,40), Color.rgb(64,160,255),
-            listOf("夜空中最亮的星，能否听清","那仰望的人，心底的孤独和叹息","我祈祷拥有一颗透明的心灵")),
-        Song("晴天", "周杰伦", Color.rgb(40,14,64), Color.rgb(255,105,180),
-            listOf("故事的小黄花，从出生那年就飘着","童年的荡秋千，随记忆一直晃到现在","刮风这天，我试过握着你手"))
-    )
-    private var songIndex = 0; private var lyricIndex = 0
-    private var songProgress = 0.38f; private var lyricTimer = 0f
-    private var driveMode = "舒适"
-    private var navDist = 300; private var navRoad = "滨江大道"; private var navEn = "Binjiang Ave"
-    private var navRight = true
-    private var elapsed = 0f; private var speedTarget = 86f
-    private var gearAnimT = 1f; private var lastGearDemo = 0f; private var gearDemoIdx = 0
-    private val gears = listOf("D","M","D","N","D","R","P","D")
-    private var turnSide = 1 // 1右 -1左 0无，周期切换演示
+    /** 原车信号来源；投影时由控制台注入，读不到的项保持 null 显示 --。 */
+    var provider: VehicleDataProvider? = null
+    private var elapsed = 0f
+    private var gearAnimT = 1f
     private var staticCache: Bitmap? = null
 
     private val handler = Handler(Looper.getMainLooper())
@@ -88,41 +69,10 @@ class DashboardView(context: Context) : View(context) {
             lastTickMs = now
             elapsed += dt
             if (gearAnimT < 1f) gearAnimT = min(1f, gearAnimT + dt / 0.5f)
-            if (mode == DashMode.DEMO) step(dt)
-            else provider?.snapshot?.let { applySnapshot(it) }
+            provider?.snapshot?.let { applySnapshot(it) }
             invalidate(); handler.postDelayed(this, 33)
         }
     }
-    /** REAL=原车信号（车机投影，默认）；DEMO=演示数据（仅手机预览，界面明确标注）。 */
-    var mode: DashMode = DashMode.REAL
-        private set
-    var provider: VehicleDataProvider? = null
-
-    fun setMode(m: DashMode) {
-        mode = m
-        if (m == DashMode.DEMO) { // 演示初始值
-            state.speedKmh = 86f; state.rpm = 2400f; setGear("D")
-            state.fuelPct = 68; state.rangeKm = 412; state.coolantC = 90
-            state.odometerKm = 28436; state.tripKm = 326.8f
-            state.outsideTempC = 18; state.speedLimitKmh = 60
-            state.seatBelt = true; state.parkingBrake = false
-            state.lowBeam = true; state.autoHold = true; state.tireWarn = true
-            state.doorKnown = true
-        } else { // 真实模式先清空，等 provider 填充，杜绝残留假数据
-            val keep = state.doorOpen
-            state.speedKmh = null; state.rpm = null; state.gear = null
-            state.fuelPct = null; state.rangeKm = null; state.coolantC = null
-            state.odometerKm = null; state.tripKm = null
-            state.outsideTempC = null; state.speedLimitKmh = null
-            state.seatBelt = null; state.parkingBrake = null
-            state.lowBeam = null; state.autoHold = null; state.tireWarn = null
-            state.turnLeft = null; state.turnRight = null
-            state.trunkOpen = null; state.doorKnown = false
-            state.doorOpen = keep
-        }
-        invalidate()
-    }
-
     private fun applySnapshot(snap: VehicleSnapshot) {
         val prevGear = state.gear
         state.speedKmh = snap.speedKmh; state.rpm = snap.rpm
@@ -140,50 +90,9 @@ class DashboardView(context: Context) : View(context) {
         state.speedLimitKmh = snap.speedLimitKmh
     }
 
-    init { isClickable = true }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); running = true
         lastTickMs = System.currentTimeMillis(); handler.post(tick) }
     override fun onDetachedFromWindow() { running = false; handler.removeCallbacks(tick); super.onDetachedFromWindow() }
-
-    private fun step(dt: Float) {
-        if (Random.nextFloat() < dt * 0.22f) speedTarget = Random.nextInt(0, 121).toFloat()
-        val sine = 62f + 48f * sin(elapsed * 0.11f)
-        val target = (speedTarget * 0.6f + sine * 0.4f).coerceIn(0f, 120f)
-        state.speedKmh = (state.speedKmh ?: 0f) + (target - (state.speedKmh ?: 0f)) * min(1f, dt * 0.55f)
-        state.speedKmh = (state.speedKmh ?: 0f).coerceIn(0f, 120f)
-        val rpmT = 780f + (state.speedKmh ?: 0f) * 27f + if (state.gear == "M") 1100f else 0f
-        state.rpm = (state.rpm ?: 800f) + (rpmT - (state.rpm ?: 800f)) * min(1f, dt * 3f)
-        navDist -= max(0, ((state.speedKmh ?: 0f) / 3.6f * dt).toInt())
-        if (navDist <= 0) { navDist = Random.nextInt(250, 1500); navRight = !navRight
-            val roads = listOf("滨江大道" to "Binjiang Ave","中山路" to "Zhongshan Rd","环城快速路" to "Ring Expressway","学府街" to "Xuefu St")
-            val r = roads.random(); navRoad = r.first; navEn = r.second }
-        songProgress += dt / 210f; lyricTimer += dt
-        if (lyricTimer > 3.4f) { lyricTimer = 0f; lyricIndex = (lyricIndex + 1) % songs[songIndex].lyrics.size }
-        if (songProgress >= 1f) nextSong()
-        turnSide = when ((elapsed / 6f).toInt() % 3) { 0 -> 1; 1 -> -1; else -> 0 }
-        state.turnLeft = turnSide == -1; state.turnRight = turnSide == 1
-        if (elapsed - lastGearDemo > 14f) { lastGearDemo = elapsed
-            gearDemoIdx = (gearDemoIdx + 1) % gears.size; setGear(gears[gearDemoIdx]) }
-    }
-
-    fun setGear(g: String) { state.gear = g; gearAnimT = 0f
-        driveMode = when (g) { "M" -> "运动"; "R" -> "倒车"; "P" -> "驻车"; "N" -> "空档"; else -> "舒适" } }
-    fun nextSong() { songIndex = (songIndex + 1) % songs.size; lyricIndex = 0; songProgress = 0f }
-
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (mode != DashMode.DEMO) return true // 真实模式不接受触摸改数据
-        if (e.action != MotionEvent.ACTION_DOWN) return true
-        val s = min(width / DW, height / DH)
-        val x = (e.x - (width - DW * s) / 2f) / s; val y = (e.y - (height - DH * s) / 2f) / s
-        when {
-            x in 1090f..1210f && y in 130f..250f -> {
-                val order = listOf("P","R","N","D","M")
-                setGear(order[(order.indexOf(state.gear) + 1) % order.size]); lastGearDemo = elapsed }
-            x in 1256f..1652f && y in 240f..450f -> nextSong()
-            x in 312f..604f && y in 270f..421f -> navDist = 300
-        }
-        return true
-    }
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
@@ -320,13 +229,11 @@ class DashboardView(context: Context) : View(context) {
         drawGaugeFill(canvas, 1f, (state.rpm ?: 0f)/1000f, 8f,
             listOf(0f to Color.rgb(255,110,0),0.55f to Color.rgb(255,165,10),1f to Color.rgb(255,215,60)),
             listOf(0f to Color.rgb(255,190,90),1f to Color.rgb(255,246,205)), redFrom = 6.5f)
-        if (mode == DashMode.DEMO) { drawNavContent(canvas); drawLyricsContent(canvas) }
-        else { drawNavPlaceholder(canvas); drawMusicPlaceholder(canvas) }
+        drawNavPlaceholder(canvas); drawMusicPlaceholder(canvas)
         drawLimitSign(canvas); drawTelltales(canvas); drawDoorIcon(canvas)
         drawCoolant(canvas); drawOdometer(canvas); drawTemp(canvas)
-        if (mode == DashMode.DEMO) drawDemoLabel(canvas)
-        // 真实模式下安全相关指示灯读不到时，必须在画面上明确告知（不能画成「灭」）
-        if (mode == DashMode.REAL && TelltaleLogic.criticalUnknown(
+        // 安全相关指示灯读不到时，必须在画面上明确告知（不能画成「灭」）
+        if (TelltaleLogic.criticalUnknown(
                 state.seatBelt, state.parkingBrake, state.lowBeam, state.autoHold, state.tireWarn)) {
             drawUnknownBanner(canvas)
         }
@@ -379,15 +286,6 @@ class DashboardView(context: Context) : View(context) {
         p.style = Paint.Style.FILL
     }
 
-    private fun progress(c: Canvas, x0: Float, x1: Float, y: Float, frac: Float, stops: List<Pair<Float,Int>>) {
-        p.style = Paint.Style.FILL; p.color = Color.argb(80,110,132,155)
-        c.drawRoundRect(RectF(x0,y,x1,y+5f),2.5f,2.5f,p)
-        val ex = x0 + (x1-x0)*frac.coerceIn(0f,1f)
-        p.shader = LinearGradient(x0,0f,ex,0f, grad(stops,0f), grad(stops,1f), Shader.TileMode.CLAMP)
-        if (ex > x0) c.drawRoundRect(RectF(x0,y,ex,y+5f),2.5f,2.5f,p)
-        p.shader = null; p.color = Color.rgb(240,248,255); c.drawCircle(ex,y+2.5f,6f,p)
-    }
-
     private fun drawNavPlaceholder(c: Canvas) {
         tp.textAlign = Paint.Align.CENTER; normal(); tp.textSize = 24f
         tp.color = Color.rgb(170,196,220)
@@ -402,14 +300,7 @@ class DashboardView(context: Context) : View(context) {
         tp.textSize = 19f; tp.color = Color.rgb(130,156,182)
         c.drawText("等待播放信息", 1454f, 370f, tp)
     }
-    private fun drawDemoLabel(c: Canvas) {
-        p.style = Paint.Style.FILL; p.color = Color.argb(170,120,70,0)
-        c.drawRoundRect(RectF(862f,18f,1058f,56f),19f,19f,p)
-        tp.textAlign = Paint.Align.CENTER; bold(); tp.textSize = 24f
-        tp.color = Color.rgb(255,214,120)
-        c.drawText("演示数据", 960f, 45f, tp)
-    }
-    /** 真实模式下报警信号未接入的常驻提示（顶部居中，避开码表/转向灯/油量区）。 */
+    /** 报警信号未接入的常驻提示（顶部居中，避开码表/转向灯/油量区）。 */
     private fun drawUnknownBanner(c: Canvas) {
         p.style = Paint.Style.FILL; p.color = Color.argb(178, 96, 54, 0)
         c.drawRoundRect(RectF(772f,16f,1148f,58f),21f,21f,p)
@@ -419,46 +310,6 @@ class DashboardView(context: Context) : View(context) {
         tp.color = Color.rgb(255,214,120)
         c.drawText("报警信号未接入 · 请勿行车依赖", 960f, 44f, tp)
     }
-    private fun drawNavContent(c: Canvas) {
-        val dir = if (navRight) 1f else -1f
-        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
-        for ((w,a) in listOf(22f to 70, 12f to 255)) { p.strokeWidth = w; p.color = Color.argb(a,62,222,150)
-            val path = Path().apply { moveTo(358f,382f); lineTo(358f,326f); lineTo(358f+40f*dir,326f) }
-            c.drawPath(path,p) }
-        p.style = Paint.Style.FILL; p.color = Color.rgb(62,222,150)
-        val head = Path().apply { moveTo(358f+30f*dir,303f); lineTo(358f+71f*dir,326f); lineTo(358f+30f*dir,349f); close() }
-        c.drawPath(head,p)
-        tp.textAlign = Paint.Align.LEFT; bold(); tp.color = Color.WHITE; tp.textSize = 46f
-        val dist = if (navDist >= 1000) String.format(Locale.US, "%.1f", navDist/1000f) else navDist.toString()
-        c.drawText(dist, 444f, 318f, tp)
-        normal(); tp.textSize = 27f; tp.color = Color.rgb(224,236,248)
-        c.drawText(if (navDist>=1000) "km" else "m", 444f+tp.measureText(dist)*1.9f, 318f, tp)
-        tp.textSize = 23f; tp.color = Color.rgb(214,228,242); c.drawText(navRoad,444f,354f,tp)
-        tp.textSize = 19f; tp.color = Color.rgb(158,180,204); c.drawText(navEn,444f,382f,tp)
-        val frac = 1f - (navDist % 500)/500f
-        progress(c,444f,577f,398f,frac,listOf(0f to Color.rgb(24,160,104),1f to Color.rgb(96,240,168)))
-    }
-
-    private fun drawLyricsContent(c: Canvas) {
-        val song = songs[songIndex]; val cover = RectF(1284f,276f,1380f,372f)
-        p.style = Paint.Style.FILL
-        p.shader = LinearGradient(0f,cover.top,0f,cover.bottom, song.c0, song.c1, Shader.TileMode.CLAMP)
-        c.drawRoundRect(cover,12f,12f,p); p.shader = null
-        p.color = Color.argb(235,255,226,166); c.drawCircle(cover.centerX(),cover.centerY()+14f,15f,p)
-        p.color = Color.argb(120,14,22,52); c.drawRect(cover.left,cover.centerY()+20f,cover.right,cover.bottom,p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 1.4f; p.color = Color.argb(140,255,255,255)
-        c.drawRoundRect(cover,12f,12f,p); p.style = Paint.Style.FILL
-        tp.textAlign = Paint.Align.LEFT; bold(); tp.color = Color.rgb(244,248,252); tp.textSize = 26f
-        var title = "${song.title} — ${song.artist}"
-        while (tp.measureText(title) > 228f && title.length > 4) title = title.dropLast(1)
-        c.drawText(title,1396f,311f,tp)
-        normal(); tp.textSize = 25f; tp.color = Color.rgb(206,222,238)
-        var lyric = song.lyrics[lyricIndex]
-        while (tp.measureText(lyric) > 228f && lyric.length > 4) lyric = lyric.dropLast(1)
-        c.drawText(lyric,1400f,359f,tp)
-        progress(c,1400f,1624f,408f,songProgress,listOf(0f to Color.rgb(96,170,250),1f to Color.rgb(190,232,255)))
-    }
-
     private fun gearColor(g: String) = when(g){ "D"->Color.rgb(77,178,255); "R"->Color.rgb(255,180,84)
         "N"->Color.rgb(201,214,226); "P"->Color.rgb(255,90,90); "M"->Color.rgb(255,59,107); else->Color.WHITE }
 
@@ -475,7 +326,7 @@ class DashboardView(context: Context) : View(context) {
         turnArrow(c,782f,128f,-1f, blink && state.turnLeft == true)
         turnArrow(c,1148f,112f,1f, blink && state.turnRight == true)
         tp.textAlign = Paint.Align.CENTER; normal(); tp.color = Color.rgb(228,238,248); tp.textSize = 30f
-        c.drawText(if (mode == DashMode.DEMO) driveMode else (state.driveMode ?: "--"),768f,262f,tp)
+        c.drawText(state.driveMode ?: "--",768f,262f,tp)
         bold(); tp.color = Color.WHITE
         tp.setShadowLayer(26f,0f,0f,Color.argb(130,130,200,255))
         if (state.speedKmh != null) {

@@ -19,7 +19,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * 车机投影控制台（中控屏触摸操作）。
+ * 车机投影设置（中控屏触摸操作，唯一入口，无模拟/预览界面）。
  *
  * 投影内容为原车真实信号（[VehicleDataProvider] 多通道读取），无模拟数据；
  * 读不到的信号显示 --。控制台下方为信号诊断区，逐项显示值/来源/状态。
@@ -50,10 +50,17 @@ class MainActivity : Activity() {
     private lateinit var stopBtn: Button
     private lateinit var diagView: TextView
     private lateinit var provider: VehicleDataProvider
+    private lateinit var remoteView: TextView
+    private var remoteDebug: RemoteDebug? = null
+    private lateinit var updateView: TextView
+    private lateinit var installBtn: Button
+    private var pendingApk: java.io.File? = null
     private val diagTick = object : Runnable {
         override fun run() {
             if (isFinishing || isDestroyed) return
             diagView.text = provider.diagnosticsText()
+            if (::remoteView.isInitialized) remoteView.text = remoteDebug?.statusText() ?: ""
+            if (::updateView.isInitialized) updateView.text = remoteDebug?.updateStatus ?: ""
             handler.postDelayed(this, 1000)
         }
     }
@@ -77,68 +84,170 @@ class MainActivity : Activity() {
             recovered = true
         }
 
+        // ---------- 设置界面：深色卡片式，大按钮适配车机触摸 ----------
+        val bg = Color.rgb(8, 12, 20)
+        val cardBg = Color.rgb(18, 26, 40)
+        val accent = Color.rgb(77, 178, 255)
+        fun rounded(fill: Int, stroke: Int? = null, radius: Int = 18) =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(fill); cornerRadius = dp(radius).toFloat()
+                if (stroke != null) setStroke(dp(1), stroke)
+            }
+        fun card(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(cardBg, Color.rgb(38, 54, 78))
+            setPadding(dp(24), dp(18), dp(24), dp(18))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8); bottomMargin = dp(8) }
+        }
+        fun title(text: String, size: Float = 20f, color: Int = Color.WHITE) = TextView(this).apply {
+            this.text = text; textSize = size; setTextColor(color)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        fun body(text: String, size: Float = 16f, color: Int = Color.rgb(178, 196, 216)) =
+            TextView(this).apply {
+                this.text = text; textSize = size; setTextColor(color)
+                setLineSpacing(0f, 1.25f)
+            }
+        fun actionButton(label: String, primary: Boolean, onClick: () -> Unit): Button =
+            Button(this).apply {
+                text = label; textSize = 21f; minHeight = dp(76)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                background = rounded(
+                    if (primary) Color.rgb(16, 92, 180) else Color.rgb(28, 40, 58),
+                    if (primary) accent else Color.rgb(52, 72, 100), 16
+                )
+                setTextColor(Color.WHITE)
+                stateListAnimator = null
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(6); bottomMargin = dp(6) }
+                setOnClickListener { onClick() }
+            }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(28), dp(20), dp(28), dp(24))
-            setBackgroundColor(Color.rgb(10, 14, 24))
+            setPadding(dp(28), dp(24), dp(28), dp(28))
+            setBackgroundColor(bg)
         }
-        root.addView(TextView(this).apply {
-            text = "领克 03 仪表投影控制台"
-            textSize = 30f; setTextColor(Color.WHITE)
+        // 头部
+        root.addView(title("领克 03 仪表", 32f))
+        root.addView(body("2025 款 · 自定义仪表投影 · 原车真实信号", 16f, accent).apply {
+            setPadding(0, dp(4), 0, dp(6))
         })
-        root.addView(TextView(this).apply {
-            text = "⚠ 请停车操作。投影会覆盖原厂仪表（含报警灯）。本版显示原车真实信号，" +
-                "读不到的项显示 --；信号未全部验证前行车中不要依赖本仪表。" +
-                "停止投影或退出本页即恢复原厂仪表。"
-            textSize = 17f; setTextColor(Color.rgb(255, 193, 7))
-            setPadding(0, dp(8), 0, dp(8))
+        // 状态卡
+        val statusCard = card()
+        stateView = title("", 24f, Color.rgb(129, 212, 250))
+        statusCard.addView(stateView)
+        statusCard.addView(body(
+            "⚠ 请停车操作。投影会覆盖原厂仪表（含报警灯）；读不到的信号显示 --，" +
+            "未全部验证前行车中不要依赖本仪表。停止投影或退出本页即恢复原厂。",
+            15f, Color.rgb(255, 193, 7)
+        ).apply { setPadding(0, dp(8), 0, 0) })
+        root.addView(statusCard)
+        // 投影操作卡
+        val projCard = card()
+        projCard.addView(title("仪表投影"))
+        startBtn = actionButton("▶  开始投影到仪表", true) { startProjection() }
+        stopBtn = actionButton("■  停止投影（恢复原厂仪表）", false) { stopProjection("user") }
+        projCard.addView(startBtn)
+        projCard.addView(stopBtn)
+        projCard.addView(actionButton("刷新设备 / 副屏 / 投影状态", false) {
+            refreshStatus("已刷新。")
         })
-        stateView = TextView(this).apply {
-            textSize = 22f; setTextColor(Color.rgb(129, 212, 250))
-            setPadding(0, dp(4), 0, dp(10))
-        }
-        root.addView(stateView)
-
-        startBtn = bigButton("▶  开始投影到仪表") { startProjection() }
-        stopBtn = bigButton("■  停止投影（恢复原厂仪表）") { stopProjection("user") }
-        root.addView(startBtn)
-        root.addView(stopBtn)
-
-        root.addView(TextView(this).apply {
-            text = "信号诊断（每秒刷新，请截图回传）"
-            textSize = 20f; setTextColor(Color.WHITE)
-            setPadding(0, dp(10), 0, dp(4))
+        root.addView(projCard)
+        // 信号诊断卡
+        val diagCard = card()
+        diagCard.addView(title("信号诊断"))
+        diagCard.addView(body("每秒刷新 · 逐项显示值 / 来源 / 状态，请截图回传", 14f).apply {
+            setPadding(0, dp(2), 0, dp(8))
         })
         diagView = TextView(this).apply {
             textSize = 15f; setTextColor(Color.rgb(190, 225, 200))
             typeface = android.graphics.Typeface.MONOSPACE
+            setLineSpacing(0f, 1.2f)
         }
-        root.addView(diagView)
-        root.addView(bigButton("刷新设备 / 副屏 / 投影状态") {
-            refreshStatus("已刷新。")
-        })
-        root.addView(bigButton("中控屏预览定版 UI（横屏）") {
-            startActivity(Intent(this, PreviewActivity::class.java))
-        })
-        root.addView(bigButton("退出控制台（自动停止投影）") { finish() })
-
-        root.addView(TextView(this).apply {
-            text = "操作说明：1）停车、挂 P 档，先截图信号诊断区；2）点「开始投影」，" +
-                "核对仪表车速/档位/油量与原厂是否一致，读不到的项应显示 --；" +
-                "3）点「停止投影」确认原厂仪表恢复；4）异常时退出 App 或重启车机即可恢复。"
-            textSize = 16f; setTextColor(Color.LTGRAY)
-            setPadding(0, dp(12), 0, dp(12))
-        })
-        statusView = TextView(this).apply {
-            textSize = 16f; setTextColor(Color.rgb(200, 215, 230))
+        diagCard.addView(diagView)
+        root.addView(diagCard)
+        // 设备信息卡
+        val infoCard = card()
+        infoCard.addView(title("设备与副屏"))
+        statusView = body("", 15f, Color.rgb(200, 215, 230)).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            setPadding(0, dp(6), 0, 0)
         }
-        root.addView(statusView)
+        infoCard.addView(statusView)
+        root.addView(infoCard)
+        // 远程调试卡
+        val remoteCard = card()
+        remoteCard.addView(title("远程调试"))
+        remoteView = body("远程调试：连接中…", 15f, Color.rgb(129, 212, 250)).apply {
+            setPadding(0, dp(6), 0, 0)
+        }
+        remoteCard.addView(remoteView)
+        remoteCard.addView(body(
+            "打开 App 后自动连接 eb.chifan8.cn:8080 上报诊断，可在网页远程查看并下发投影指令。",
+            14f
+        ).apply { setPadding(0, dp(4), 0, 0) })
+        updateView = body("热更新：暂无新版本", 15f, Color.rgb(190, 225, 200)).apply {
+            setPadding(0, dp(8), 0, 0)
+        }
+        remoteCard.addView(updateView)
+        installBtn = actionButton("⬇  安装已下载的补丁", true) { installPendingApk() }
+        installBtn.isEnabled = false; installBtn.alpha = 0.35f
+        remoteCard.addView(installBtn)
+        root.addView(remoteCard)
+        // 说明卡
+        val helpCard = card()
+        helpCard.addView(title("操作说明"))
+        helpCard.addView(body(
+            "1）停车、挂 P 档，先截图信号诊断区；\n" +
+            "2）点「开始投影」，核对仪表车速 / 档位 / 油量与原厂是否一致，读不到的项应显示 --；\n" +
+            "3）点「停止投影」确认原厂仪表恢复；\n" +
+            "4）异常时退出 App 或重启车机即可恢复。",
+            16f
+        ).apply { setPadding(0, dp(6), 0, 0) })
+        helpCard.addView(actionButton("退出（自动停止投影）", false) { finish() })
+        root.addView(helpCard)
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.rgb(10, 14, 24)); addView(root)
+            setBackgroundColor(bg); addView(root)
         })
 
         provider = VehicleDataProvider(applicationContext)
         provider.start()
+        remoteDebug = RemoteDebug(
+            context = applicationContext,
+            reportProvider = {
+                org.json.JSONObject()
+                    .put("device", "${Build.MODEL} ${Build.PRODUCT} Android ${Build.VERSION.RELEASE}")
+                    .put("projecting", presentation != null)
+                    .put("versionCode", try {
+                        packageManager.getPackageInfo(packageName, 0).versionCode
+                    } catch (_: Exception) { 0 })
+                    .put("diagnostics", provider.diagnosticsText())
+                    .put("info", displaysInfo())
+            },
+            onCommand = { cmd ->
+                handler.post {
+                    when (cmd) {
+                        "start" -> startProjection()
+                        "stop" -> stopProjection("remote")
+                        "refresh" -> refreshStatus("远程刷新。")
+                    }
+                }
+            },
+            onUpdateReady = { file, vn ->
+                handler.post {
+                    pendingApk = file
+                    installBtn.isEnabled = true; installBtn.alpha = 1f
+                    refreshStatus("补丁 v$vn 已下载，点「安装已下载的补丁」更新（系统会弹安装确认）。")
+                }
+            }
+        ).also { it.start() }
         requestSignalPermissions()
         handler.post(diagTick)
         refreshStatus(
@@ -146,20 +255,6 @@ class MainActivity : Activity() {
             else "就绪。投影默认关闭，点「开始投影」才开启。"
         )
     }
-
-    private fun bigButton(label: String, onClick: () -> Unit): Button =
-        Button(this).apply {
-            text = label; textSize = 22f
-            minHeight = dp(72)
-            gravity = Gravity.CENTER
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            lp.topMargin = dp(6); lp.bottomMargin = dp(6)
-            layoutParams = lp
-            setOnClickListener { onClick() }
-        }
 
     /** 申请 dangerous 级车载权限（车速/能量）与定位（GPS 兜底）；拒绝也不崩溃。 */
     private fun requestSignalPermissions() {
@@ -189,6 +284,25 @@ class MainActivity : Activity() {
         }.map { permissions[it].substringAfterLast('.') }
         Log.i(TAG, "onRequestPermissionsResult code=$requestCode granted=$granted")
         if (::provider.isInitialized) provider.onPermissionsChanged()
+    }
+
+    /** 调系统安装器安装已下载补丁（Android 要求用户确认，无法静默安装）。 */
+    private fun installPendingApk() {
+        val f = pendingApk
+        if (f == null || !f.exists()) {
+            refreshStatus("还没有下载好的补丁。"); return
+        }
+        try {
+            val uri = android.net.Uri.parse("content://com.ak.lynk03dash.apk/${f.name}")
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "install apk failed", e)
+            refreshStatus("调起安装器失败: ${e.message}。可能需在系统设置允许本 App 安装未知应用。")
+        }
     }
 
     private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -235,6 +349,8 @@ class MainActivity : Activity() {
             else "○ 未投影（开关读回 ${stateText(readback)}）"
         startBtn.isEnabled = !projecting
         stopBtn.isEnabled = projecting
+        startBtn.alpha = if (projecting) 0.35f else 1f
+        stopBtn.alpha = if (projecting) 1f else 0.35f
         statusView.text = msg + "\n\n" + displaysInfo()
         Log.i(TAG, "status: $msg projecting=$projecting switchReadback=$readback")
         displays().forEach { Log.i(TAG, "display ${displayDesc(it)}") }
@@ -283,7 +399,6 @@ class MainActivity : Activity() {
             // 以匹配副屏的密度/资源
             val view = DashboardView(p.context)
             view.provider = provider
-            view.setMode(DashMode.REAL)
             p.setContentView(view)
             p.setOnDismissListener {
                 // 被系统/原厂地图抢占 dismiss 时同步释放开关，避免状态不一致
@@ -352,6 +467,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        remoteDebug?.stop()
         if (::provider.isInitialized) provider.stop()
         stopProjection("onDestroy")
         super.onDestroy()

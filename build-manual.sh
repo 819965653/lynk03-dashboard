@@ -19,10 +19,20 @@ sed "s|<manifest |<manifest package=\"$PKG\" |" app/src/main/AndroidManifest.xml
 "$BT/aapt2" link -o "$OUT/app-unsigned.apk" -I "$ANDROID_JAR" \
   --manifest "$TMP_MANIFEST" --java "$OUT/gen" \
   --min-sdk-version 26 --target-sdk-version 30 "$OUT"/res/*.flat
-# 2) Kotlin -> jar（含 stdlib）
+# 生成调试 token 源码（.dash-token 不入 git，见 .gitignore）
+mkdir -p "$OUT/gen-src"
+TOKEN_VAL=$(cat .dash-token 2>/dev/null || echo "")
+cat > "$OUT/gen-src/DebugToken.kt" <<EOF
+package com.ak.lynk03dash
+object DebugToken { const val VALUE = "$TOKEN_VAL" }
+EOF
+# 2) Kotlin -> jar（含 stdlib）；先编译 aapt2 生成的 R.java
+mkdir -p "$OUT/gen-classes"
+"$JAVA_HOME/bin/javac" --release 8 -cp "$ANDROID_JAR" -d "$OUT/gen-classes" $(find "$OUT/gen" -name "*.java")
 JAVA_OPTS="-Xmx320m" "$TOOLS/kotlinc/bin/kotlinc" \
-  app/src/main/java/com/ak/lynk03dash/*.kt \
-  -cp "$ANDROID_JAR" -include-runtime -jvm-target 1.8 -d "$OUT/classes.jar"
+  app/src/main/java/com/ak/lynk03dash/*.kt "$OUT/gen-src/DebugToken.kt" \
+  -cp "$ANDROID_JAR:$OUT/gen-classes" -include-runtime -jvm-target 1.8 -d "$OUT/classes.jar"
+(cd "$OUT/gen-classes" && zip -q ../classes.jar $(find . -name "*.class"))
 # 3) dex
 JAVA_OPTS="-Xmx320m" "$BT/d8" --lib "$ANDROID_JAR" --min-api 26 \
   --output "$OUT/dex" "$OUT/classes.jar"

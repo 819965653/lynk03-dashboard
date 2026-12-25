@@ -3,7 +3,7 @@
 纯标准库，HTTP 轮询（App 每 2 秒 POST 一次，响应带待执行指令）。
 鉴权：请求头 X-Token 必须等于环境变量 DASH_TOKEN。
 """
-import json, os, time
+import json, os, time, socket, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from collections import deque
 
@@ -112,6 +112,69 @@ class H(BaseHTTPRequestHandler):
             return self._send(400, '{"error":"unknown cmd"}')
         return self._send(404, '{"error":"not found"}')
 
+
+# ---- ADB reverse tunnel ----
+# App connects outbound to :8082 (auth line = token), waits for "CONNECT".
+# adb client connects to 127.0.0.1:15555 on this server; bytes are bridged
+# app <-> adb client, app relays to head-unit adbd 127.0.0.1:5555.
+_tunnel_app = {"sock": None}
+def _relay(a, b):
+    try:
+        while True:
+            data = a.recv(65536)
+            if not data: break
+            b.sendall(data)
+    except Exception: pass
+    for x in (a, b):
+        try: x.shutdown(socket.SHUT_RDWR)
+        except Exception: pass
+def _tunnel_app_listener():
+    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("0.0.0.0", 8082)); srv.listen(5)
+    while True:
+        conn, _ = srv.accept()
+        try:
+            conn.settimeout(10)
+            auth = b""
+            while not auth.endswith(b"\n") and len(auth) < 200:
+                chunk = conn.recv(1)
+                if not chunk: break
+                auth += chunk
+            if auth.decode(errors="ignore").strip() not in TOKENS:
+                conn.close(); continue
+            conn.settimeout(None)
+            old = _tunnel_app["sock"]
+            if old:
+                try: old.close()
+                except Exception: pass
+            _tunnel_app["sock"] = conn
+        except Exception:
+            try: conn.close()
+            except Exception: pass
+def _tunnel_adb_listener():
+    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 15555)); srv.listen(5)
+    while True:
+        client, _ = srv.accept()
+        app = _tunnel_app["sock"]
+        if app is None:
+            client.close(); continue
+        try:
+            app.sendall(b"CONNECT\n")
+        except Exception:
+            _tunnel_app["sock"] = None; client.close(); continue
+        t1 = threading.Thread(target=_relay, args=(client, app), daemon=True)
+        t2 = threading.Thread(target=_relay, args=(app, client), daemon=True)
+        t1.start(); t2.start()
+        t1.join(); t2.join()
+        _tunnel_app["sock"] = None
+        try: client.close()
+        except Exception: pass
+        try: app.close()
+        except Exception: pass
+
 if __name__ == "__main__":
     print(f"dash debug server on :{PORT}", flush=True)
+    threading.Thread(target=_tunnel_app_listener, daemon=True).start()
+    threading.Thread(target=_tunnel_adb_listener, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

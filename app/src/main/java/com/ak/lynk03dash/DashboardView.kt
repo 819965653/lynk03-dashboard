@@ -391,18 +391,26 @@ class DashboardView(context: Context) : View(context) {
         if (bg != null) c.drawBitmap(bg, Rect(0,0,bg.width,bg.height), RectF(0f,0f,DW,DH), Paint(Paint.FILTER_BITMAP_FLAG))
         // 顶部/底部压暗（中央强、刻度列弱，简化羽化）
         p.style = Paint.Style.FILL
-        // 顶部压暗全宽绘制，横向羽化避免左右上角色差边界
-        for (i in 0 until 48) {
-            val x0 = DW * i / 48f; val x1 = DW * (i + 1) / 48f
-            val cx = (x0 + x1) / 2f
-            val feather = when {
-                cx < 330f -> 0.25f + 0.75f * (cx / 330f)
-                cx > 1590f -> 0.25f + 0.75f * ((DW - cx) / 330f)
-                else -> 1f
+        // 顶部压暗：逐像素 alpha（纵向衰减 × 横向羽化），无条纹无边界
+        run {
+            val tw = 960; val th = 165
+            val px = IntArray(tw * th)
+            for (yy in 0 until th) {
+                val yFade = 1f - yy.toFloat() / th
+                for (xx in 0 until tw) {
+                    val cx = xx * 2f
+                    val feather = when {
+                        cx < 330f -> 0.25f + 0.75f * (cx / 330f)
+                        cx > 1590f -> 0.25f + 0.75f * ((DW - cx) / 330f)
+                        else -> 1f
+                    }
+                    val a = (150f * yFade * feather).toInt().coerceIn(0, 255)
+                    px[yy * tw + xx] = Color.argb(a, 2, 4, 10)
+                }
             }
-            p.shader = LinearGradient(0f,0f,0f,330f,
-                Color.argb((150 * feather).toInt(),2,4,10), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-            c.drawRect(x0,0f,x1+1f,330f,p)
+            val bmp = Bitmap.createBitmap(px, tw, th, Bitmap.Config.ARGB_8888)
+            c.drawBitmap(bmp, Rect(0,0,tw,th), RectF(0f,0f,DW,330f),
+                Paint(Paint.FILTER_BITMAP_FLAG))
         }
         p.shader = LinearGradient(0f,545f,0f,720f, Color.TRANSPARENT, Color.argb(165,2,4,10), Shader.TileMode.CLAMP)
         c.drawRect(0f,545f,DW,720f,p); p.shader = null

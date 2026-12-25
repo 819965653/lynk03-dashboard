@@ -59,7 +59,7 @@ class MainActivity : Activity() {
     private val diagTick = object : Runnable {
         override fun run() {
             if (isFinishing || isDestroyed) return
-            diagView.text = provider.diagnosticsText()
+            try { diagView.text = provider.diagnosticsText() } catch (_: Throwable) {}
             if (::remoteView.isInitialized) remoteView.text = remoteDebug?.statusText() ?: ""
             if (::updateView.isInitialized) updateView.text = remoteDebug?.updateStatus ?: ""
             if (::shizukuView.isInitialized) shizukuView.text = remoteDebug?.shizukuStatus() ?: ""

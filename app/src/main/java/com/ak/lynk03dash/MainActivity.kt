@@ -138,7 +138,8 @@ class MainActivity : Activity() {
         }
         // 头部
         root.addView(title("领克 03 仪表", 32f))
-        root.addView(body("2025 款 · 自定义仪表投影 · 原车真实信号", 16f, accent).apply {
+        val ver = try { packageManager.getPackageInfo(packageName, 0).let { "v${it.versionName} (${it.versionCode})" } } catch (_: Exception) { "" }
+        root.addView(body("2025 款 · 自定义仪表投影 · 原车真实信号 · $ver", 16f, accent).apply {
             setPadding(0, dp(4), 0, dp(6))
         })
         // 状态卡
@@ -234,6 +235,7 @@ class MainActivity : Activity() {
                 org.json.JSONObject()
                     .put("device", "${Build.MODEL} ${Build.PRODUCT} Android ${Build.VERSION.RELEASE}")
                     .put("projecting", presentation != null)
+                    .put("updateStatus", remoteDebug?.updateStatus ?: "")
                     .put("versionCode", try {
                         packageManager.getPackageInfo(packageName, 0).versionCode
                     } catch (_: Exception) { 0 })

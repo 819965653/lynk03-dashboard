@@ -2,7 +2,7 @@
 <!-- AGP 8 起禁止在 manifest 写 package 属性（包名由 app/build.gradle 的 namespace 提供）；
      build-manual.sh 手动打包时会临时注入 package 属性给 aapt2。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    android:versionCode="22" android:versionName="0.14.0">
+    android:versionCode="23" android:versionName="0.15.0">
     <!-- 原车信号读取：AOSP android.car 权限（normal 直接授予，dangerous 需运行时授权；
          signaturePrivileged 级如转速/水温/里程普通 App 读不到，界面显示双横线） -->
     <uses-permission android:name="android.car.permission.CAR_SPEED" />

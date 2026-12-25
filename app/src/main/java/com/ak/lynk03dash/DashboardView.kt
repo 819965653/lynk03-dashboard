@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.RadialGradient
+import android.graphics.BlurMaskFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -230,6 +232,31 @@ class DashboardView(context: Context) : View(context) {
         val f1 = (value / vmax).coerceIn(0f, 1f); if (f1 <= 0f) return
         val oval = gaugeOval(side); val start = gaugeStart(side)
         val sweep = gaugeSweep(side) * f1
+        // ---- 光效层 1：宽幅模糊光晕弧（光溢出到背景）----
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.BUTT; p.shader = null
+        p.maskFilter = BlurMaskFilter(38f, BlurMaskFilter.Blur.NORMAL)
+        p.strokeWidth = 74f
+        val glowSegs = 24
+        for (i in 0 until glowSegs) {
+            val t = (i + 0.5f) / glowSegs
+            var col = grad(stops, t)
+            if (value * t > redFrom) col = mix(col, Color.rgb(255,45,45), 0.8f)
+            p.color = alpha(col, (46 * (0.4f + 0.6f * t)).toInt())
+            c.drawArc(oval, start + sweep * i / glowSegs,
+                sweep / glowSegs + 1.2f, false, p)
+        }
+        // ---- 光效层 2：中层辉光 ----
+        p.maskFilter = BlurMaskFilter(16f, BlurMaskFilter.Blur.NORMAL)
+        p.strokeWidth = 52f
+        for (i in 0 until glowSegs) {
+            val t = (i + 0.5f) / glowSegs
+            var col = grad(stops, t)
+            if (value * t > redFrom) col = mix(col, Color.rgb(255,45,45), 0.8f)
+            p.color = alpha(col, (80 * (0.45f + 0.55f * t)).toInt())
+            c.drawArc(oval, start + sweep * i / glowSegs,
+                sweep / glowSegs + 1.2f, false, p)
+        }
+        p.maskFilter = null
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.BUTT; p.shader = null
         for ((w, a, useCore) in FILL_LAYERS) {
             p.strokeWidth = w
@@ -256,8 +283,15 @@ class DashboardView(context: Context) : View(context) {
             p.style = Paint.Style.STROKE
         }
         val pt = gaugePoint(side, f1)
+        // ---- 光效层 3：端点径向光斑（光源感）----
         p.style = Paint.Style.FILL
-        p.color = alpha(grad(stops, 1f), 110); c.drawCircle(pt[0], pt[1], 17f, p)
+        val endCol = grad(stops, 1f)
+        p.shader = RadialGradient(pt[0], pt[1], 95f,
+            intArrayOf(alpha(endCol, 150), alpha(endCol, 55), alpha(endCol, 0)),
+            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(pt[0], pt[1], 95f, p)
+        p.shader = null
+        p.color = alpha(endCol, 110); c.drawCircle(pt[0], pt[1], 17f, p)
         p.color = grad(core, 1f); c.drawCircle(pt[0], pt[1], 9f, p)
         p.color = Color.WHITE; c.drawCircle(pt[0], pt[1], 4f, p)
     }

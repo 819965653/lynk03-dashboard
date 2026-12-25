@@ -55,6 +55,8 @@ class DashboardView(context: Context) : View(context) {
     val state = DashState()
     /** 原车信号来源；投影时由控制台注入，读不到的项保持 null 显示 --。 */
     var provider: VehicleDataProvider? = null
+    /** 模拟预览模式（仅手机预览页开启，画面标注「模拟数据」；投影永不开启）。 */
+    var simulate = false
     private var elapsed = 0f
     private var gearAnimT = 1f
     // 动态效果：弹簧平滑显示值（真实值不变，只平滑指针运动）、开机扫表、峰值残影
@@ -75,7 +77,8 @@ class DashboardView(context: Context) : View(context) {
             elapsed += dt
             if (gearAnimT < 1f) gearAnimT = min(1f, gearAnimT + dt / 0.5f)
             if (sweepT < 1f) sweepT = min(1f, sweepT + dt / 1.4f)
-            provider?.snapshot?.let { applySnapshot(it) }
+            if (simulate) applySnapshot(simSnapshot(elapsed))
+            else provider?.snapshot?.let { applySnapshot(it) }
             // 弹簧积分：车速沉稳（刚度低），转速灵敏（刚度高），带轻微过冲的物理感
             val ts = state.speedKmh ?: 0f
             velSpeed += ((ts - dispSpeed) * 42f - velSpeed * 11f) * dt
@@ -104,6 +107,31 @@ class DashboardView(context: Context) : View(context) {
         state.tireWarn = snap.tireWarn; state.driveMode = snap.driveMode
         state.outsideTempC = snap.outsideTempC
         state.speedLimitKmh = snap.speedLimitKmh
+    }
+
+    /** 模拟数据：加速-巡航-减速循环，档位/转向/油量联动。仅预览用。 */
+    private fun simSnapshot(t: Float): VehicleSnapshot {
+        val cyc = t % 24f
+        val speed = when {
+            cyc < 7f -> 118f * (1f - kotlin.math.exp(-cyc / 2.6f))
+            cyc < 15f -> 118f + 14f * kotlin.math.sin((cyc - 7f) * 0.9f)
+            cyc < 20f -> 118f * kotlin.math.exp(-(cyc - 15f) / 2.2f)
+            else -> 0f
+        }
+        val gear = when {
+            speed < 1f -> if (cyc > 21f) "P" else "N"
+            speed < 35f -> "D"; speed < 70f -> "D"; else -> "D"
+        }
+        val rpm = (900f + speed * 34f + 500f * kotlin.math.sin(t * 3.1f)).coerceIn(750f, 6800f)
+        return VehicleSnapshot(
+            speedKmh = speed, rpm = if (speed < 1f) 780f else rpm, gear = gear,
+            fuelPct = 68, rangeKm = 412, coolantC = 90, odometerKm = 28436,
+            tripKm = 326.8f, doorKnown = true, trunkOpen = false,
+            seatBelt = true, parkingBrake = speed < 1f, lowBeam = true,
+            autoHold = true, tireWarn = false,
+            turnLeft = cyc in 9f..12f, turnRight = cyc in 16f..18f,
+            driveMode = "舒适", outsideTempC = 24, speedLimitKmh = 60
+        )
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); running = true
@@ -314,6 +342,11 @@ class DashboardView(context: Context) : View(context) {
             drawUnknownBanner(canvas)
         }
         drawSpeedGear(canvas); drawFuel(canvas); drawClock(canvas)
+        if (simulate) {
+            tp.textAlign = Paint.Align.CENTER; bold(); tp.textSize = 26f
+            tp.color = Color.rgb(255, 193, 7)
+            canvas.drawText("— 模拟数据预览 —", DW / 2f, 40f, tp)
+        }
         canvas.restore()
     }
 

@@ -159,6 +159,9 @@ class MainActivity : Activity() {
         stopBtn = actionButton("■  停止投影（恢复原厂仪表）", false) { stopProjection("user") }
         projCard.addView(startBtn)
         projCard.addView(stopBtn)
+        projCard.addView(actionButton("🎬  模拟预览（手机上看动态效果）", false) {
+            startActivity(android.content.Intent(this, PreviewActivity::class.java))
+        })
         projCard.addView(actionButton("刷新设备 / 副屏 / 投影状态", false) {
             refreshStatus("已刷新。")
         })

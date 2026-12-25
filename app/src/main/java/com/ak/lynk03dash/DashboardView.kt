@@ -420,49 +420,77 @@ class DashboardView(context: Context) : View(context) {
         tp.textAlign = Paint.Align.CENTER; normal(); tp.textSize = 19f
         tp.color = Color.rgb(196,214,232)
         c.drawText("x1000 r/min", rp[0] + rp[2] * 78f, rp[1] + rp[3] * 78f + 50f, tp)
-        glassCard(c, RectF(312f,270f,604f,421f)); glassCard(c, RectF(1256f,240f,1652f,450f))
+        glassCard(c, RectF(264f,255f,660f,435f)); glassCard(c, RectF(1260f,255f,1656f,435f))
         return bmp
     }
 
     private fun glassCard(c: Canvas, r: RectF) {
-        // 玻璃近似：半透明纵向渐变 + 斜向光泽 + 高光描边（无真实背景模糊）
-        p.style = Paint.Style.FILL; p.color = Color.argb(120,0,0,0)
-        c.drawRoundRect(RectF(r.left,r.top+12f,r.right,r.bottom+12f),20f,20f,p)
-        p.shader = LinearGradient(0f,r.top,0f,r.bottom,
-            intArrayOf(Color.argb(110,74,104,142),Color.argb(138,30,52,84),Color.argb(190,4,9,20)),
-            floatArrayOf(0f,0.45f,1f), Shader.TileMode.CLAMP)
-        c.drawRoundRect(r,20f,20f,p); p.shader = null
-        c.save(); val clip = Path().apply { addRoundRect(r,20f,20f,Path.Direction.CW) }; c.clipPath(clip)
-        p.color = Color.argb(34,255,255,255)
-        val sheen = Path().apply { moveTo(r.left+r.width()*0.25f,r.bottom); lineTo(r.left+r.width()*0.62f,r.top)
-            lineTo(r.left+r.width()*0.85f,r.top); lineTo(r.left+r.width()*0.48f,r.bottom); close() }
-        c.drawPath(sheen,p)
-        p.shader = LinearGradient(0f,r.top,0f,r.top+r.height()*0.42f, Color.argb(64,255,255,255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        c.drawRect(r,p)
-        p.shader = LinearGradient(0f,r.bottom-r.height()*0.35f,0f,r.bottom, Color.TRANSPARENT, Color.argb(90,0,0,0), Shader.TileMode.CLAMP)
-        c.drawRect(r,p); p.shader = null; c.restore()
-        p.style = Paint.Style.STROKE; p.strokeWidth = 1.6f; p.color = Color.argb(130,190,224,252)
-        c.drawRoundRect(r,20f,20f,p)
-        p.strokeWidth = 2.2f; p.color = Color.argb(215,255,255,255)
-        c.drawLine(r.left+16f,r.top+0.8f,r.right-16f,r.top+0.8f,p)
-        p.color = Color.argb(150,225,244,255); c.drawLine(r.left+0.8f,r.top+16f,r.left+0.8f,r.bottom-20f,p)
-        p.color = Color.argb(170,2,6,12); c.drawLine(r.left+16f,r.bottom-0.8f,r.right-16f,r.bottom-0.8f,p)
+        // 苹果液态玻璃：大圆角 + 镜面边缘 + 内折射亮边 + 柔和投影
+        val rad = 30f
+        // 柔和投影（两层）
+        p.style = Paint.Style.FILL; p.shader = null
+        p.maskFilter = BlurMaskFilter(22f, BlurMaskFilter.Blur.NORMAL)
+        p.color = Color.argb(120, 0, 0, 0)
+        c.drawRoundRect(RectF(r.left+2f, r.top+14f, r.right-2f, r.bottom+14f), rad, rad, p)
+        p.maskFilter = BlurMaskFilter(8f, BlurMaskFilter.Blur.NORMAL)
+        p.color = Color.argb(90, 0, 0, 0)
+        c.drawRoundRect(RectF(r.left+4f, r.top+6f, r.right-4f, r.bottom+6f), rad, rad, p)
+        p.maskFilter = null
+        // 玻璃体：纵向透光渐变（上亮下深）
+        p.shader = LinearGradient(0f, r.top, 0f, r.bottom,
+            intArrayOf(Color.argb(88, 150, 185, 225), Color.argb(72, 70, 105, 150),
+                       Color.argb(110, 26, 44, 74), Color.argb(150, 10, 18, 36)),
+            floatArrayOf(0f, 0.35f, 0.72f, 1f), Shader.TileMode.CLAMP)
+        c.drawRoundRect(r, rad, rad, p); p.shader = null
+        c.save()
+        val clip = Path().apply { addRoundRect(r, rad, rad, Path.Direction.CW) }
+        c.clipPath(clip)
+        // 顶部镜面反光带
+        p.shader = LinearGradient(0f, r.top, 0f, r.top + r.height()*0.5f,
+            Color.argb(72,255,255,255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.drawRect(r, p)
+        // 斜向光泽
+        p.shader = null; p.color = Color.argb(26,255,255,255)
+        val sheen = Path().apply {
+            moveTo(r.left + r.width()*0.18f, r.bottom); lineTo(r.left + r.width()*0.55f, r.top)
+            lineTo(r.left + r.width()*0.78f, r.top); lineTo(r.left + r.width()*0.41f, r.bottom); close() }
+        c.drawPath(sheen, p)
+        // 底部内阴影（厚度）
+        p.shader = LinearGradient(0f, r.bottom - r.height()*0.32f, 0f, r.bottom,
+            Color.TRANSPARENT, Color.argb(80,0,0,0), Shader.TileMode.CLAMP)
+        c.drawRect(r, p); p.shader = null
+        c.restore()
+        // 镜面边缘：全周细亮边 + 顶部强高光 + 左侧次高光 + 底部暗边
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.4f; p.color = Color.argb(150, 210, 232, 252)
+        c.drawRoundRect(r, rad, rad, p)
+        p.strokeWidth = 2.4f; p.color = Color.argb(235, 255, 255, 255)
+        c.drawLine(r.left + rad*0.8f, r.top + 1f, r.right - rad*0.8f, r.top + 1f, p)
+        p.color = Color.argb(160, 230, 246, 255)
+        c.drawLine(r.left + 1f, r.top + rad*0.8f, r.left + 1f, r.bottom - rad*0.8f, p)
+        p.color = Color.argb(120, 190, 220, 248)
+        c.drawLine(r.right - 1f, r.top + rad*0.8f, r.right - 1f, r.bottom - rad*0.8f, p)
+        p.color = Color.argb(170, 4, 10, 20)
+        c.drawLine(r.left + rad*0.8f, r.bottom - 1f, r.right - rad*0.8f, r.bottom - 1f, p)
+        // 内折射亮边（距边缘 3px 的内圈微光）
+        p.strokeWidth = 1.2f; p.color = Color.argb(70, 255, 255, 255)
+        c.drawRoundRect(RectF(r.left+3f, r.top+3f, r.right-3f, r.bottom-3f), rad-3f, rad-3f, p)
         p.style = Paint.Style.FILL
     }
 
     private fun drawNavPlaceholder(c: Canvas) {
         tp.textAlign = Paint.Align.CENTER; normal(); tp.textSize = 24f
         tp.color = Color.rgb(170,196,220)
-        c.drawText("导航未连接", 458f, 338f, tp)
+        c.drawText("导航未连接", 462f, 338f, tp)
         tp.textSize = 19f; tp.color = Color.rgb(130,156,182)
-        c.drawText("等待导航数据", 458f, 370f, tp)
+        c.drawText("等待导航数据", 462f, 370f, tp)
     }
     private fun drawMusicPlaceholder(c: Canvas) {
         tp.textAlign = Paint.Align.CENTER; normal(); tp.textSize = 24f
         tp.color = Color.rgb(170,196,220)
-        c.drawText("音乐未连接", 1454f, 338f, tp)
+        c.drawText("音乐未连接", 1458f, 338f, tp)
         tp.textSize = 19f; tp.color = Color.rgb(130,156,182)
-        c.drawText("等待播放信息", 1454f, 370f, tp)
+        c.drawText("等待播放信息", 1458f, 370f, tp)
     }
     /** 报警信号未接入的常驻提示（顶部居中，避开码表/转向灯/油量区）。 */
     private fun drawUnknownBanner(c: Canvas) {

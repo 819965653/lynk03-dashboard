@@ -57,6 +57,11 @@ class DashboardView(context: Context) : View(context) {
     var provider: VehicleDataProvider? = null
     private var elapsed = 0f
     private var gearAnimT = 1f
+    // 动态效果：弹簧平滑显示值（真实值不变，只平滑指针运动）、开机扫表、峰值残影
+    private var dispSpeed = 0f; private var velSpeed = 0f
+    private var dispRpm = 0f; private var velRpm = 0f
+    private var peakSpeed = 0f; private var peakRpm = 0f
+    private var sweepT = 0f
     private var staticCache: Bitmap? = null
 
     private val handler = Handler(Looper.getMainLooper())
@@ -69,8 +74,19 @@ class DashboardView(context: Context) : View(context) {
             lastTickMs = now
             elapsed += dt
             if (gearAnimT < 1f) gearAnimT = min(1f, gearAnimT + dt / 0.5f)
+            if (sweepT < 1f) sweepT = min(1f, sweepT + dt / 1.4f)
             provider?.snapshot?.let { applySnapshot(it) }
-            invalidate(); handler.postDelayed(this, 33)
+            // 弹簧积分：车速沉稳（刚度低），转速灵敏（刚度高），带轻微过冲的物理感
+            val ts = state.speedKmh ?: 0f
+            velSpeed += ((ts - dispSpeed) * 42f - velSpeed * 11f) * dt
+            dispSpeed += velSpeed * dt
+            val tr = (state.rpm ?: 0f) / 1000f
+            velRpm += ((tr - dispRpm) * 90f - velRpm * 15f) * dt
+            dispRpm += velRpm * dt
+            // 峰值残影缓慢衰减
+            peakSpeed = max(dispSpeed, peakSpeed - dt * 18f)
+            peakRpm = max(dispRpm, peakRpm - dt * 0.9f)
+            invalidate(); handler.postDelayed(this, 16)
         }
     }
     private fun applySnapshot(snap: VehicleSnapshot) {
@@ -196,7 +212,9 @@ class DashboardView(context: Context) : View(context) {
                 val v = value * t
                 if (v > redFrom) col = mix(col, Color.rgb(255,45,45),
                     ((v - redFrom) / 1.5f).coerceIn(0f, 1f))
-                p.color = alpha(col, a)
+                // 彗星尾：靠 0 端渐暗、头部最亮，避免整条弧一样亮的生硬感
+                val comet = 0.45f + 0.55f * t
+                p.color = alpha(col, (a * comet).toInt().coerceIn(0, 255))
                 // 重叠只朝末端方向，起点保持精确平头对齐 0 刻度
                 c.drawArc(oval, start + sweep * f0,
                     sweep / segs + if (sweep > 0) 0.6f else -0.6f, false, p)
@@ -216,6 +234,43 @@ class DashboardView(context: Context) : View(context) {
         p.color = Color.WHITE; c.drawCircle(pt[0], pt[1], 4f, p)
     }
 
+    /** 动态高亮层：峰值残影点、当前值附近刻度/数字放大发亮、端点呼吸光晕。 */
+    private fun drawGaugeDynamic(c: Canvas, side: Float, value: Float, peak: Float,
+                                 vmax: Float, labels: List<Float>, col: Int) {
+        val f1 = (value / vmax).coerceIn(0f, 1f)
+        // 峰值残影
+        val pf = (peak / vmax).coerceIn(0f, 1f)
+        if (pf > f1 + 0.01f) {
+            val pt = gaugePoint(side, pf)
+            p.style = Paint.Style.FILL; p.color = alpha(col, 90)
+            c.drawCircle(pt[0], pt[1], 7f, p)
+            p.color = alpha(Color.WHITE, 120); c.drawCircle(pt[0], pt[1], 3f, p)
+        }
+        // 端点呼吸光晕
+        if (f1 > 0.001f) {
+            val pt = gaugePoint(side, f1)
+            val pulse = 0.5f + 0.5f * kotlin.math.sin(elapsed * 4.2f)
+            p.style = Paint.Style.FILL
+            p.color = alpha(col, (36 + 30 * pulse).toInt())
+            c.drawCircle(pt[0], pt[1], 30f + 6f * pulse, p)
+            p.color = alpha(col, 70); c.drawCircle(pt[0], pt[1], 20f, p)
+        }
+        // 数字随指针接近放大变亮（ARC Cluster 的做法）
+        tp.textAlign = Paint.Align.CENTER; bold()
+        for (v in labels) {
+            val prox = (1f - abs(v - value) / (vmax * 0.16f)).coerceIn(0f, 1f)
+            if (prox <= 0.02f) continue
+            val pt = gaugePoint(side, v / vmax)
+            tp.textSize = 30f + 13f * prox
+            tp.color = alpha(mix(Color.WHITE, col, prox * 0.85f), (120 + 135 * prox).toInt())
+            tp.setShadowLayer(12f * prox, 0f, 0f, alpha(col, (200 * prox).toInt()))
+            c.drawText(v.toInt().toString(), pt[0] + pt[2] * 78f,
+                       pt[1] + pt[3] * 78f + 10f + 3f * prox, tp)
+            tp.clearShadowLayer()
+        }
+        p.style = Paint.Style.FILL
+    }
+
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(Color.BLACK)
         val s = min(width / DW, height / DH)
@@ -223,12 +278,33 @@ class DashboardView(context: Context) : View(context) {
         canvas.clipRect(0f,0f,DW,DH)
         if (staticCache == null) staticCache = buildStatic()
         canvas.drawBitmap(staticCache!!, 0f, 0f, null)
-        drawGaugeFill(canvas, -1f, state.speedKmh ?: 0f, 240f,
+        // 开机扫表：1.4s 内指针扫满再回落到真实值（easeOutCubic）
+        val sweepFrac = if (sweepT < 1f) {
+            val t = sweepT; val e = 1f - (1f - t) * (1f - t) * (1f - t)
+            if (t < 0.55f) e / 0.91f else 1f - (t - 0.55f) / 0.45f
+        } else 0f
+        val showSpeed = if (sweepT < 1f) max(dispSpeed, 240f * sweepFrac.coerceIn(0f, 1f)) else dispSpeed
+        val showRpm = if (sweepT < 1f) max(dispRpm, 8f * sweepFrac.coerceIn(0f, 1f)) else dispRpm
+        drawGaugeFill(canvas, -1f, showSpeed, 240f,
             listOf(0f to Color.rgb(10,90,255),0.55f to Color.rgb(30,170,255),1f to Color.rgb(90,235,255)),
             listOf(0f to Color.rgb(120,210,255),1f to Color.rgb(225,252,255)))
-        drawGaugeFill(canvas, 1f, (state.rpm ?: 0f)/1000f, 8f,
+        drawGaugeFill(canvas, 1f, showRpm, 8f,
             listOf(0f to Color.rgb(255,110,0),0.55f to Color.rgb(255,165,10),1f to Color.rgb(255,215,60)),
             listOf(0f to Color.rgb(255,190,90),1f to Color.rgb(255,246,205)), redFrom = 6.5f)
+        drawGaugeDynamic(canvas, -1f, showSpeed, peakSpeed, 240f,
+            listOf(0f,60f,120f,180f,240f), Color.rgb(90,200,255))
+        drawGaugeDynamic(canvas, 1f, showRpm, peakRpm, 8f,
+            (0..8).map { it.toFloat() }, Color.rgb(255,180,84))
+        // 换挡闪烁：转速进红区时右弧边缘红光脉冲
+        if (showRpm > 6.5f) {
+            val flash = (0.5f + 0.5f * kotlin.math.sin(elapsed * 14f))
+            p.style = Paint.Style.STROKE; p.strokeWidth = 60f; p.strokeCap = Paint.Cap.BUTT
+            p.color = alpha(Color.rgb(255,45,45), (50 + 90 * flash).toInt())
+            val oval = gaugeOval(1f)
+            canvas.drawArc(oval, gaugeStart(1f) + gaugeSweep(1f) * (6.5f/8f),
+                gaugeSweep(1f) * (1.5f/8f), false, p)
+            p.style = Paint.Style.FILL
+        }
         drawNavPlaceholder(canvas); drawMusicPlaceholder(canvas)
         drawLimitSign(canvas); drawTelltales(canvas); drawDoorIcon(canvas)
         drawCoolant(canvas); drawOdometer(canvas); drawTemp(canvas)

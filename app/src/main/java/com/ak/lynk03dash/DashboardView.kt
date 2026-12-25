@@ -348,10 +348,10 @@ class DashboardView(context: Context) : View(context) {
         val showSpeed = if (sweepT < 1f) max(dispSpeed, 240f * sweepFrac.coerceIn(0f, 1f)) else dispSpeed
         val showRpm = if (sweepT < 1f) max(dispRpm, 8f * sweepFrac.coerceIn(0f, 1f)) else dispRpm
         drawGaugeFill(canvas, -1f, showSpeed, 240f,
-            listOf(0f to Color.rgb(10,90,255),0.55f to Color.rgb(30,170,255),1f to Color.rgb(90,235,255)),
+            listOf(0f to Color.rgb(4,52,190),0.45f to Color.rgb(16,130,255),0.8f to Color.rgb(48,200,255),1f to Color.rgb(150,245,255)),
             listOf(0f to Color.rgb(120,210,255),1f to Color.rgb(225,252,255)))
         drawGaugeFill(canvas, 1f, showRpm, 8f,
-            listOf(0f to Color.rgb(255,110,0),0.55f to Color.rgb(255,165,10),1f to Color.rgb(255,215,60)),
+            listOf(0f to Color.rgb(196,64,0),0.45f to Color.rgb(255,128,4),0.8f to Color.rgb(255,186,32),1f to Color.rgb(255,236,140)),
             listOf(0f to Color.rgb(255,190,90),1f to Color.rgb(255,246,205)), redFrom = 6.5f)
         drawGaugeDynamic(canvas, -1f, showSpeed, peakSpeed, 240f,
             listOf(0f,60f,120f,180f,240f), Color.rgb(90,200,255))
@@ -410,7 +410,7 @@ class DashboardView(context: Context) : View(context) {
         p.style = Paint.Style.FILL; p.color = Color.argb(120,0,0,0)
         c.drawRoundRect(RectF(r.left,r.top+12f,r.right,r.bottom+12f),20f,20f,p)
         p.shader = LinearGradient(0f,r.top,0f,r.bottom,
-            intArrayOf(Color.argb(96,52,78,108),Color.argb(128,22,38,60),Color.argb(168,6,12,24)),
+            intArrayOf(Color.argb(110,74,104,142),Color.argb(138,30,52,84),Color.argb(190,4,9,20)),
             floatArrayOf(0f,0.45f,1f), Shader.TileMode.CLAMP)
         c.drawRoundRect(r,20f,20f,p); p.shader = null
         c.save(); val clip = Path().apply { addRoundRect(r,20f,20f,Path.Direction.CW) }; c.clipPath(clip)
@@ -418,7 +418,9 @@ class DashboardView(context: Context) : View(context) {
         val sheen = Path().apply { moveTo(r.left+r.width()*0.25f,r.bottom); lineTo(r.left+r.width()*0.62f,r.top)
             lineTo(r.left+r.width()*0.85f,r.top); lineTo(r.left+r.width()*0.48f,r.bottom); close() }
         c.drawPath(sheen,p)
-        p.shader = LinearGradient(0f,r.top,0f,r.top+r.height()*0.42f, Color.argb(52,255,255,255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(0f,r.top,0f,r.top+r.height()*0.42f, Color.argb(64,255,255,255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.drawRect(r,p)
+        p.shader = LinearGradient(0f,r.bottom-r.height()*0.35f,0f,r.bottom, Color.TRANSPARENT, Color.argb(90,0,0,0), Shader.TileMode.CLAMP)
         c.drawRect(r,p); p.shader = null; c.restore()
         p.style = Paint.Style.STROKE; p.strokeWidth = 1.6f; p.color = Color.argb(130,190,224,252)
         c.drawRoundRect(r,20f,20f,p)
@@ -471,6 +473,9 @@ class DashboardView(context: Context) : View(context) {
         tp.textAlign = Paint.Align.CENTER; normal(); tp.color = Color.rgb(228,238,248); tp.textSize = 30f
         c.drawText(state.driveMode ?: "--",768f,262f,tp)
         bold(); tp.color = Color.WHITE
+        tp.shader = LinearGradient(0f, 70f, 0f, 285f,
+            intArrayOf(Color.WHITE, Color.rgb(232,242,252), Color.rgb(168,196,224)),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         tp.setShadowLayer(26f,0f,0f,Color.argb(130,130,200,255))
         if (state.speedKmh != null) {
             // 三位数车速按实测宽度自适应缩小，避免压住右侧 km/h 与档位徽章
@@ -479,7 +484,7 @@ class DashboardView(context: Context) : View(context) {
             tp.textSize = SpeedLayout.fitTextSize(tp.measureText(txt))
             c.drawText(txt, SpeedLayout.CENTER_X, SpeedLayout.BASELINE_Y, tp)
         } else { tp.textSize = 170f; c.drawText("--", SpeedLayout.CENTER_X, 262f, tp) }
-        tp.clearShadowLayer()
+        tp.clearShadowLayer(); tp.shader = null
         tp.textAlign = Paint.Align.LEFT; normal(); tp.textSize = 30f; tp.color = Color.rgb(228,238,248)
         c.drawText("km/h",1108f,274f,tp)
         // 档位徽章 pop 动画 + 变色
@@ -490,8 +495,14 @@ class DashboardView(context: Context) : View(context) {
         c.save(); c.translate(1150f,190f+(1f-min(1f,t/0.45f))*20f); c.scale(scale,scale)
         val badge = RectF(-46f,-48f,46f,48f)
         p.style = Paint.Style.FILL
-        p.shader = LinearGradient(0f,-48f,0f,48f, alpha(mix(gc,Color.WHITE,0.25f),a/2), alpha(gc,a/3), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(0f,-48f,0f,48f,
+            intArrayOf(alpha(mix(gc,Color.WHITE,0.55f),a*3/4),
+                       alpha(mix(gc,Color.WHITE,0.12f),a/2),
+                       alpha(mix(gc,Color.BLACK,0.45f),a*2/3)),
+            floatArrayOf(0f,0.45f,1f), Shader.TileMode.CLAMP)
         c.drawRoundRect(badge,16f,16f,p); p.shader = null
+        p.color = alpha(Color.WHITE, a*2/3)
+        c.drawLine(-30f,-46f,30f,-46f,p)
         p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = alpha(gc,a)
         p.setShadowLayer(18f,0f,0f,alpha(gc,a)); c.drawRoundRect(badge,16f,16f,p); p.clearShadowLayer()
         p.style = Paint.Style.FILL

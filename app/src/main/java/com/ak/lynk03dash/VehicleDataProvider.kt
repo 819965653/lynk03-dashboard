@@ -82,6 +82,7 @@ class VehicleDataProvider(private val ctx: Context) {
     // ---- 通道 B 状态 ----
     private data class EcarxGetter(val obj: Any, val method: Method, val signal: String, val desc: String)
     private var ecarxGetters: List<EcarxGetter> = emptyList()
+    private val sensorChannel = EcarxSensorChannel(ctx)
     private var ecarxStatus = "未探测"
     private var ecarxProbed = false
 
@@ -157,7 +158,7 @@ class VehicleDataProvider(private val ctx: Context) {
             Log.e(TAG, "probeEcarx crashed", t)
         }
         try { probeSettingsKeys() } catch (t: Throwable) { Log.w(TAG, "probeSettings failed: ${rootMsg(t)}") }
-        channelInfo = "AOSP Car: $aospStatus\nECARX AdaptAPI: $ecarxStatus"
+        channelInfo = "AOSP Car: $aospStatus\nECARX AdaptAPI: $ecarxStatus\nECARX 传感器: ${sensorChannel.status}"
         Log.i(TAG, "channels: $channelInfo")
     }
 
@@ -390,8 +391,11 @@ class VehicleDataProvider(private val ctx: Context) {
                 if (v != null) aosp[key] = v else aospErr[key] = err ?: "读不到"
             }
         }
-        // ---- 通道 B ----
+        // ---- 通道 B：精确传感器 ID 优先，泛型 getter 扫描兜底 ----
         val ecarx = HashMap<String, Any?>()
+        try {
+            for ((k, v) in sensorChannel.read(slow)) ecarx[k] = v
+        } catch (t: Throwable) { Log.w(TAG, "sensor channel read failed: ${rootMsg(t)}") }
         val ecarxErr = HashMap<String, String>()
         for (g in ecarxGetters) {
             if (!slow && g.signal !in setOf("speed", "rpm", "gear", "turn")) continue
@@ -573,6 +577,8 @@ class VehicleDataProvider(private val ctx: Context) {
                 snap.doorKnown = true; snap.doorOpen = old.doorOpen
             }
         }
+        if (slow) channelInfo =
+            "AOSP Car: $aospStatus\nECARX AdaptAPI: $ecarxStatus\nECARX 传感器: ${sensorChannel.status}"
         snapshot = snap
         // 非慢速轮次没采样的慢速项沿用上一轮诊断读数，避免诊断页 3/4 时间闪成 --（见 DiagnosticsMerge）
         val merged = DiagnosticsMerge.carryForward(rd, readings, slow)

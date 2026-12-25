@@ -391,8 +391,19 @@ class DashboardView(context: Context) : View(context) {
         if (bg != null) c.drawBitmap(bg, Rect(0,0,bg.width,bg.height), RectF(0f,0f,DW,DH), Paint(Paint.FILTER_BITMAP_FLAG))
         // 顶部/底部压暗（中央强、刻度列弱，简化羽化）
         p.style = Paint.Style.FILL
-        p.shader = LinearGradient(0f,0f,0f,330f, Color.argb(150,2,4,10), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        c.drawRect(330f,0f,1590f,330f,p)
+        // 顶部压暗全宽绘制，横向羽化避免左右上角色差边界
+        for (i in 0 until 48) {
+            val x0 = DW * i / 48f; val x1 = DW * (i + 1) / 48f
+            val cx = (x0 + x1) / 2f
+            val feather = when {
+                cx < 330f -> 0.25f + 0.75f * (cx / 330f)
+                cx > 1590f -> 0.25f + 0.75f * ((DW - cx) / 330f)
+                else -> 1f
+            }
+            p.shader = LinearGradient(0f,0f,0f,330f,
+                Color.argb((150 * feather).toInt(),2,4,10), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            c.drawRect(x0,0f,x1+1f,330f,p)
+        }
         p.shader = LinearGradient(0f,545f,0f,720f, Color.TRANSPARENT, Color.argb(165,2,4,10), Shader.TileMode.CLAMP)
         c.drawRect(0f,545f,DW,720f,p); p.shader = null
         drawGaugeStatic(c, -1f, 240f, listOf(0f,60f,120f,180f,240f), 10f, 30f)

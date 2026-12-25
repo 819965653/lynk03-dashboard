@@ -96,12 +96,42 @@ class RemoteDebug(
         }.apply { isDaemon = true; name = "remote-debug"; start() }
     }
 
+    fun shizukuReady(): Boolean = try {
+        rikka.shizuku.Shizuku.pingBinder() &&
+            rikka.shizuku.Shizuku.checkSelfPermission() ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+    } catch (_: Throwable) { false }
+
+    fun shizukuStatus(): String = try {
+        when {
+            !rikka.shizuku.Shizuku.pingBinder() -> "Shizuku：未运行/未安装"
+            shizukuReady() -> "Shizuku：已授权，远程 Shell 以 shell 权限执行"
+            else -> "Shizuku：运行中，未授权（点下方按钮授权）"
+        }
+    } catch (e: Throwable) { "Shizuku：不可用 ${e.message}" }
+
+    fun requestShizuku() {
+        try {
+            if (rikka.shizuku.Shizuku.pingBinder() && !shizukuReady())
+                rikka.shizuku.Shizuku.requestPermission(1001)
+        } catch (e: Throwable) { Log.w(TAG, "shizuku request: ${e.message}") }
+    }
+
     /** 执行远程 shell 命令（App 自身权限，非 ADB shell 权限），结果随下次上报回传。 */
     private fun execShell(cmd: String) {
         if (cmd.isBlank()) return
         Log.i(TAG, "remote shell: $cmd")
         val output = try {
-            val proc = Runtime.getRuntime().exec(arrayOf("sh", "-c", cmd))
+            val proc: Process = if (shizukuReady()) {
+                Log.i(TAG, "remote shell via Shizuku")
+                rikka.shizuku.Shizuku::class.java
+                    .getDeclaredMethod("newProcess", Array<String>::class.java,
+                        Array<String>::class.java, String::class.java)
+                    .apply { isAccessible = true }
+                    .invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
+            } else {
+                Runtime.getRuntime().exec(arrayOf("sh", "-c", cmd))
+            }
             val out = StringBuilder()
             val reader = Thread {
                 try { proc.inputStream.bufferedReader().forEachLine { out.append(it).append('\n') } } catch (_: Exception) {}

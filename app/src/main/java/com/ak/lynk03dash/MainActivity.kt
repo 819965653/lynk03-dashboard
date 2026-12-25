@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private lateinit var remoteView: TextView
     private var remoteDebug: RemoteDebug? = null
     private lateinit var updateView: TextView
+    private lateinit var shizukuView: TextView
     private lateinit var installBtn: Button
     private var pendingApk: java.io.File? = null
     private val diagTick = object : Runnable {
@@ -61,6 +62,7 @@ class MainActivity : Activity() {
             diagView.text = provider.diagnosticsText()
             if (::remoteView.isInitialized) remoteView.text = remoteDebug?.statusText() ?: ""
             if (::updateView.isInitialized) updateView.text = remoteDebug?.updateStatus ?: ""
+            if (::shizukuView.isInitialized) shizukuView.text = remoteDebug?.shizukuStatus() ?: ""
             handler.postDelayed(this, 1000)
         }
     }
@@ -200,6 +202,13 @@ class MainActivity : Activity() {
         installBtn = actionButton("⬇  安装已下载的补丁", true) { installPendingApk() }
         installBtn.isEnabled = false; installBtn.alpha = 0.35f
         remoteCard.addView(installBtn)
+        shizukuView = body("Shizuku：检测中…", 15f, Color.rgb(190, 225, 200)).apply {
+            setPadding(0, dp(8), 0, 0)
+        }
+        remoteCard.addView(shizukuView)
+        remoteCard.addView(actionButton("🔑  请求 Shizuku 授权", false) {
+            remoteDebug?.requestShizuku()
+        })
         root.addView(remoteCard)
         // 说明卡
         val helpCard = card()

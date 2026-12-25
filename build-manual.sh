@@ -31,11 +31,11 @@ mkdir -p "$OUT/gen-classes"
 "$JAVA_HOME/bin/javac" --release 8 -cp "$ANDROID_JAR" -d "$OUT/gen-classes" $(find "$OUT/gen" -name "*.java")
 JAVA_OPTS="-Xmx320m" "$TOOLS/kotlinc/bin/kotlinc" \
   app/src/main/java/com/ak/lynk03dash/*.kt "$OUT/gen-src/DebugToken.kt" \
-  -cp "$ANDROID_JAR:$OUT/gen-classes" -include-runtime -jvm-target 1.8 -d "$OUT/classes.jar"
+  -cp "$ANDROID_JAR:$OUT/gen-classes:libs/shizuku-api.jar:libs/shizuku-provider.jar" -include-runtime -jvm-target 1.8 -d "$OUT/classes.jar"
 (cd "$OUT/gen-classes" && zip -q ../classes.jar $(find . -name "*.class"))
 # 3) dex
 JAVA_OPTS="-Xmx320m" "$BT/d8" --lib "$ANDROID_JAR" --min-api 26 \
-  --output "$OUT/dex" "$OUT/classes.jar"
+  --output "$OUT/dex" "$OUT/classes.jar" libs/shizuku-api.jar libs/shizuku-provider.jar
 # 4) 合并 dex、对齐、debug 签名
 cp "$OUT/app-unsigned.apk" "$OUT/app.apk"
 (cd "$OUT/dex" && zip -q ../app.apk classes.dex)

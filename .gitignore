@@ -1,0 +1,23 @@
+# 构建产物
+build/
+app/build/
+.gradle/
+local.properties
+*.iml
+.idea/
+captures/
+*.apk
+*.ap_
+*.dex
+
+# 模拟测试依赖与中间产物（依赖用 sim/fetch_libs.sh 下载）
+tools/lib/
+sim/.build/
+sim/out/app_classes/
+sim/out/*.jar
+
+# 其它
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

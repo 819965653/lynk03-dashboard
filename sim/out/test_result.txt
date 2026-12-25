@@ -1,0 +1,147 @@
+Lynk03 Dash 模拟测试（纯 JVM，Android 无关逻辑）
+
+=== 1. 刻度几何 GaugeGeometry ===
+  [PASS] side=-1.0 f=0.0 落在椭圆上
+  [PASS] side=-1.0 f=0.0 法线为单位向量
+  [PASS] side=-1.0 f=0.0 在 1920x720 画布内
+  [PASS] side=-1.0 f=0.25 落在椭圆上
+  [PASS] side=-1.0 f=0.25 法线为单位向量
+  [PASS] side=-1.0 f=0.25 在 1920x720 画布内
+  [PASS] side=-1.0 f=0.5 落在椭圆上
+  [PASS] side=-1.0 f=0.5 法线为单位向量
+  [PASS] side=-1.0 f=0.5 在 1920x720 画布内
+  [PASS] side=-1.0 f=0.75 落在椭圆上
+  [PASS] side=-1.0 f=0.75 法线为单位向量
+  [PASS] side=-1.0 f=0.75 在 1920x720 画布内
+  [PASS] side=-1.0 f=1.0 落在椭圆上
+  [PASS] side=-1.0 f=1.0 法线为单位向量
+  [PASS] side=-1.0 f=1.0 在 1920x720 画布内
+  [PASS] side=1.0 f=0.0 落在椭圆上
+  [PASS] side=1.0 f=0.0 法线为单位向量
+  [PASS] side=1.0 f=0.0 在 1920x720 画布内
+  [PASS] side=1.0 f=0.25 落在椭圆上
+  [PASS] side=1.0 f=0.25 法线为单位向量
+  [PASS] side=1.0 f=0.25 在 1920x720 画布内
+  [PASS] side=1.0 f=0.5 落在椭圆上
+  [PASS] side=1.0 f=0.5 法线为单位向量
+  [PASS] side=1.0 f=0.5 在 1920x720 画布内
+  [PASS] side=1.0 f=0.75 落在椭圆上
+  [PASS] side=1.0 f=0.75 法线为单位向量
+  [PASS] side=1.0 f=0.75 在 1920x720 画布内
+  [PASS] side=1.0 f=1.0 落在椭圆上
+  [PASS] side=1.0 f=1.0 法线为单位向量
+  [PASS] side=1.0 f=1.0 在 1920x720 画布内
+  [PASS] 左右弧严格镜像（x 和=1920, y 相等, 法线镜像）
+  [PASS] 左弧 0 刻度=140° / 右弧 0 刻度=40°
+  [PASS] 左右扫角同为 80°（方向相反）
+  [PASS] 车速 120 -> 左弧 f=0.5 顶点 (150,345)
+  [PASS] 转速 4 -> 右弧 f=0.5 顶点 (1770,345)
+  [PASS] 转速红区起点 6.5 -> f=0.8125
+  [PASS] fraction 越界钳制
+
+=== 2. 码表自适应布局 SpeedLayout（三位数不重叠） ===
+  [PASS] 两位「86」@220px 宽≈247，放得下、保持 220px
+  [PASS] 三位「120」@220px 宽≈370：旧方案确实重叠（问题复现）
+  [PASS] 三位「100」自适应字号=166.2px 后不重叠
+  [PASS]   左不压驾驶模式(≤798)、右不压 km/h(1108) 与徽章(1104)
+  [PASS] 三位「120」自适应字号=166.2px 后不重叠
+  [PASS]   左不压驾驶模式(≤798)、右不压 km/h(1108) 与徽章(1104)
+  [PASS] 三位「188」自适应字号=166.2px 后不重叠
+  [PASS]   左不压驾驶模式(≤798)、右不压 km/h(1108) 与徽章(1104)
+  [PASS] 三位「240」自适应字号=166.2px 后不重叠
+  [PASS]   左不压驾驶模式(≤798)、右不压 km/h(1108) 与徽章(1104)
+  [PASS] 宽字体(0.62em/位)自适应后不重叠
+  [PASS] 极端宽度触发下限 MIN_TEXT_SIZE
+  [PASS] 宽度为 0/未知时回退最大字号
+
+=== 3. 信号换算 SignalMath ===
+  [PASS] AOSP 车速 m/s->km/h：22.22 m/s ≈ 79.99
+  [PASS] AOSP 车速负值取绝对值
+  [PASS] ECARX 车速范围校验：86 保留 / 300 丢弃 / -1 丢弃
+  [PASS] AOSP 档位：1=N 2=R 4=P 8=D
+  [PASS] AOSP 档位：16(GEAR_1) 不再误映射为 M，0 未知为 null
+  [PASS] ECARX 档位字符串：P/d/M1/R档/xyz
+  [PASS] 油量：41000mL/60000mL=68%
+  [PASS] 油量：容量缺失回退 ECARX 百分比 73.4->73
+  [PASS] 油量：容量为 0 不除零，回退 ECARX
+  [PASS] 油量：全空 -> null；越界钳制 0..100
+  [PASS] 里程：AOSP 28436000m -> 28436km
+  [PASS] 里程：ECARX 假设 km -> 28436
+  [PASS] 里程：负数/超范围丢弃
+  [PASS] 驾驶模式：字符串/0..3/未知整数/空串
+  [PASS] 胎压告警：200 正常 / 179 异常 / 341 异常 / null 未知
+  [PASS] 转向灯：0 无 / 1 左 / 2 右 / 3 双闪 / null 未知
+  [PASS] 范围校验：rpm 0..12000 / coolant -40..160 / range 0..2000 / temp -50..70 / trip 0..100000
+  [PASS] 高德车速 5s 内有效、超时失效
+  [PASS] 高德限速 60s 内有效、超时失效（旧代码永不过期）
+  [PASS] 从未收到（atMs=0）视为无值
+
+=== 4. ECARX getter 映射 EcarxSignalMap ===
+  [PASS] getVehicleSpeed -> speed
+  [PASS] getCarSpeed -> speed
+  [PASS] getSpeed -> speed
+  [PASS] getEngineSpeed -> rpm
+  [PASS] getEngineRpm -> rpm
+  [PASS] getGearPosition -> gear
+  [PASS] getFuelLevel -> fuelPct
+  [PASS] getFuelPercentage -> fuelPct
+  [PASS] getRemainingRange -> range
+  [PASS] getRange -> range
+  [PASS] getCoolantTemperature -> coolant
+  [PASS] getWaterTemp -> coolant
+  [PASS] getOdometer -> odometer
+  [PASS] getTotalMileage -> odometer
+  [PASS] getTripMileage -> trip
+  [PASS] getTrunkStatus -> trunk
+  [PASS] isDoorOpen -> door
+  [PASS] isSeatBeltFastened -> seatBelt
+  [PASS] getSafetyBelt -> seatBelt
+  [PASS] getParkingBrakeStatus -> parkingBrake
+  [PASS] getEPBState -> parkingBrake
+  [PASS] isAutoHoldOn -> autoHold
+  [PASS] getLowBeamStatus -> lowBeam
+  [PASS] getHighBeam -> highBeam
+  [PASS] getTurnSignalStatus -> turn
+  [PASS] getTirePressure -> tire
+  [PASS] getTpmsStatus -> tire
+  [PASS] getDriveMode -> driveMode
+  [PASS] getOutsideTemperature -> outsideTemp
+  [PASS] getBatteryVoltage -> null
+  [PASS] getVin -> null
+  [PASS] getClass -> null
+  [PASS] isConnected -> null
+
+=== 5. 指示灯三态与安全提示 TelltaleLogic ===
+  [PASS] true=ON / false=OFF / null=UNKNOWN
+  [PASS] UNKNOWN 与 OFF 不是同一状态（可区分）
+  [PASS] 真实模式全读不到 -> 需要常驻提示
+  [PASS] 任一安全灯未知 -> 需要常驻提示
+  [PASS] 全部有值（即使都是关闭）-> 不提示
+  [PASS] 全部正常 -> 不提示
+
+=== 6. 投影开关释放策略 ProjectionPolicy ===
+  [PASS] 未投影且无 claim -> 不写开关（旧代码会误发 switch 0）
+  [PASS] Presentation 存活 -> 必须释放
+  [PASS] 进程被杀残留 claim -> 启动时释放
+  [PASS] 投影中退出 -> 释放
+
+=== 7. 轮询诊断合并仿真（慢速项 1s、快速项 250ms，共 8 tick = 2s） ===
+  [PASS] 旧逻辑：首次采样后 9 次显示为空（t=5,6,7 三个轮次 × 3 项，问题复现）
+  [PASS] 新逻辑：首次采样后 0 次显示为空
+  [PASS] 首次采样前（t=1..3）确实为无数据（不伪造）
+  [PASS] 慢速轮次值正常更新（t=4 -> 440，t=8 -> 480）
+  [PASS] 快速轮次沿用上一次慢速采样值（不闪回）
+  [PASS] 快速项 speed 每 tick 都是最新
+
+=== 8. 端到端仿真：AOSP 原始值 -> 快照 -> 仪表三态 ===
+  [PASS] 场景A 快照：车速 0 / 档位 P / 油量 68 / 里程 28436 / 水温 90 / 续航 412 / 温度 18
+  [PASS] 场景A 转向灯无 / 胎压正常 / 指示灯全部有值（不弹未接入横幅）
+  [PASS] 场景B 全读不到：车速/档位/油量为 null，UI 显示 --
+  [PASS] 场景B 真实模式：安全灯全 UNKNOWN -> 需要顶部常驻提示
+  [PASS] 场景C 120 km/h：字号 166.2px，宽 280.0，不压 km/h/徽章
+  [PASS] 场景D 导航退出 6s 后：车速兜底失效、限速仍有效（60s 内）
+  [PASS] 场景D 导航退出 61s 后：限速也失效，不再常挂限速牌
+
+==================================================
+结果：通过 126 项，失败 0 项
+全部通过 ✅

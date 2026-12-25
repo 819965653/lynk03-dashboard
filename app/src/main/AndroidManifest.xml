@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AGP 8 起禁止在 manifest 写 package 属性（包名由 app/build.gradle 的 namespace 提供）；
+     build-manual.sh 手动打包时会临时注入 package 属性给 aapt2。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:versionCode="10" android:versionName="0.5.1">
+    <!-- 原车信号读取：AOSP android.car 权限（normal 直接授予，dangerous 需运行时授权；
+         signaturePrivileged 级如转速/水温/里程普通 App 读不到，界面显示双横线） -->
+    <uses-permission android:name="android.car.permission.CAR_SPEED" />
+    <uses-permission android:name="android.car.permission.CAR_ENERGY" />
+    <uses-permission android:name="android.car.permission.CAR_ENGINE_DETAILED" />
+    <uses-permission android:name="android.car.permission.CAR_EXTERIOR_ENVIRONMENT" />
+    <uses-permission android:name="android.car.permission.CAR_POWERTRAIN" />
+    <uses-permission android:name="android.car.permission.CAR_TIRES" />
+    <uses-permission android:name="android.car.permission.CAR_INFO" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <application android:label="领克03仪表" android:theme="@android:style/Theme.Material.NoActionBar"
+        android:allowBackup="false" android:supportsRtl="true">
+        <!-- 手机预览为默认入口：打开即横屏全屏预览最终 UI -->
+        <activity android:name=".PreviewActivity" android:exported="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- 车机投影控制台：从预览界面按钮进入，投影功能保留 -->
+        <activity android:name=".MainActivity" android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+    </application>
+</manifest>
